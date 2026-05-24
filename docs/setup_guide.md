@@ -19,6 +19,8 @@ rye sync
 2. 右上のアイコン → マイページ
 3. URL `https://bookmeter.com/users/{USER_ID}` の `{USER_ID}` 部分(数字)を控える
 
+(認証情報は不要です。本ツールは公開 JSON API のみ利用します)
+
 ## 3. Google Cloud Project + Sheets API
 
 ### 3.1 プロジェクト作成
@@ -51,8 +53,8 @@ rye sync
 1. https://sheets.google.com で新規スプレッドシート作成
 2. 名前を `book-analytics-records` に
 3. シート名を `Sheet1` → `books` にリネーム
-4. 1行目に [data_model.md](data_model.md) 準拠の20列ヘッダを貼り付け
-5. **サービスアカウントの email(`xxx@xxx.iam.gserviceaccount.com`)を編集権限で共有**
+4. 1行目に [data_model.md](data_model.md) 準拠の13列ヘッダを貼り付け
+5. **サービスアカウント email を編集権限で共有**
    - これを忘れると CLI から書き込めない
 
 ## 5. 環境変数設定
@@ -70,7 +72,7 @@ cp .env.example .env
 ## 6. 動作確認
 
 ```bash
-# 1. スクレイピング(books.json が生成される)
+# 1. JSON API + OpenBD で全件取得(books.json が生成される)
 rye run book-analytics scrape --user-id YOUR_USER_ID --output books.json
 
 # 2. Sheets へアップロード
@@ -80,31 +82,29 @@ rye run book-analytics upload \
   --input books.json
 ```
 
+想定実行時間: 約 30 秒(books/read.json 9 ページ + reviews.json 17 ページ + OpenBD 1 リクエスト)
+
 ## 7. Data Studio 接続
 
 [dashboard_design.md](dashboard_design.md) 参照。
 
 ## トラブルシューティング
 
-### スクレイピングで0件しか取れない
+### スクレイピングで 0 件 / 取得失敗
 
-読書メーター側のHTML構造が変わった可能性。
-1. `curl -s "https://bookmeter.com/users/YOUR_USER_ID/books/read?display_type=grid" -o page1.html`
-2. `page1.html` を開いて `<li class="group__book">` が存在するか確認
-3. なければ `src/book_analytics/scraper.py` のセレクタを実HTMLと突き合わせて修正
-4. `tests/fixtures/bookmeter_books_page.html` も合わせて更新してテスト再実行
+- bookmeter の JSON API URL が変更された可能性。`src/book_analytics/scraper.py` の `BASE_URL` とパスを確認
+- ブラウザで `https://bookmeter.com/users/YOUR_USER_ID/books/read.json` に直接アクセスして JSON が返るか確認
 
 ### Sheets書き込みで権限エラー
 
-- スプレッドシートをサービスアカウントemailに**編集権限**で共有しているか確認
-- Sheets API/Drive API が有効化されているか確認(手順 3.2)
-- サービスアカウントJSONのプロジェクトと API有効化したプロジェクトが同じか確認
+- スプレッドシートをサービスアカウント email に**編集権限**で共有しているか確認
+- Sheets API / Drive API が有効化されているか確認(手順 3.2)
+- サービスアカウント JSON のプロジェクトと API 有効化したプロジェクトが同じか確認
 
-### スクレイピングがブロックされた / 503
+### OpenBD で書誌情報が取れない
 
-- `--interval` を 3.0 以上に
-- 一度に全ページ取得せず、`--limit`(将来実装予定)で部分取得
-- User-Agent を本物のブラウザに近づける(`scraper.py` の `DEFAULT_USER_AGENT`)
+- 古い本や同人誌は OpenBD に登録がない場合あり → `publisher` / `published_year` が NULL になるだけ、エラーではない
+- `--no-openbd` でスキップして書誌補完なしで動かす選択肢もあり
 
 ### CI(GitLab) で実行したい
 

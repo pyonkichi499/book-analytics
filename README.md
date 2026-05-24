@@ -8,24 +8,21 @@
 ## アーキテクチャ
 
 ```
-                          (スクレイピング: Python CLI)
-[読書メーター] ─────────────────────────────────┐
-                                                 ↓
-                                          ┌─ Google Sheets ─┐
-[スマホ/PC 手動入力] ───────────────────→ │  (データ原本)   │
-                                          └────────┬────────┘
-                                                   ↓ 直結
-                                            Data Studio
-                                          (公開ダッシュボード)
-                                                   ↑
-                                        PC・スマホ同一URL
+[読書メーター JSON API] ──┐
+   /users/{id}/books/read.json
+   /users/{id}/reviews.json    ├──→ [Python ETL] ──→ [Google Sheets] ──→ [Data Studio]
+                                ↓                       (データ原本)       (公開ダッシュボード)
+[OpenBD API] ─────────────┘                                                  ↑
+   publisher / pubdate 補完                                       PC・スマホ同一URL
 ```
 
 | レイヤ | 採用技術 |
 |---|---|
+| データソース | 読書メーター JSON API(認証不要) |
+| 書誌補完 | OpenBD |
 | データ原本 | Google Sheets |
 | 可視化 | Data Studio(旧 Looker Studio、日本: データポータル) |
-| ETL/CLI | Python (Rye + Click + pytest) |
+| ETL/CLI | Python (Rye + Click + pytest + requests) |
 | CI/CD | GitLab CI |
 
 ## クイックスタート
@@ -70,9 +67,9 @@ rye run ruff format src/ tests/
 ## ロードマップ
 
 - **Phase 0** ✅ プロジェクト雛形・データモデル設計
-- **Phase 1** ✅ 読書メーター取込CLI / Google Sheets書き込みCLI / pytest+GitLab CI
-- **Phase 2** 🚧 Data Studio 接続・ダッシュボード公開(セットアップガイド準備済)
-- **Phase 3** ⏳ ポートフォリオ仕上げ
+- **Phase 1** ✅ ETL/CLI 雛形 / Google Sheets書き込み / pytest + GitLab CI
+- **Phase 1b** 🚧 JSON API ベース ETL 再実装(HTML スクレイパー全廃 + OpenBD 補完)
+- **Phase 2** ⏳ Data Studio 接続・ダッシュボード公開(セットアップガイド準備済)
 
 ## ライセンス
 
