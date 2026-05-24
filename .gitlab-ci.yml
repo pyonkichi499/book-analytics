@@ -1,12 +1,14 @@
 # GitLab CI: book-analytics
 # https://docs.gitlab.com/ci/
 # uv で依存解決し、ruff + pytest を走らせる。
+# sync_bookmeter は WIF (Workload Identity Federation) で SA鍵なしで Sheets 書込。
 
 image: ghcr.io/astral-sh/uv:python3.13-bookworm-slim
 
 stages:
   - lint
   - test
+  - sync
 
 variables:
   PIP_DISABLE_PIP_VERSION_CHECK: "1"
@@ -43,3 +45,56 @@ pytest:
         coverage_format: cobertura
         path: coverage.xml
     when: always
+
+# --------------------------------------------------------------------
+# 定期同期: 読書メーター → Sheets(WIF で SA を impersonate)
+#
+# 必要な GitLab Variables (Project Settings → CI/CD → Variables):
+#   - BOOKMETER_USER_ID         : 読書メーターのユーザーID
+#   - SHEETS_SPREADSHEET_NAME   : Google Sheets ファイル名(例 book-analytics-records)
+#   - GCP_PROJECT_ID            : GCPプロジェクトID(例 my-proj-1234)
+#   - GCP_PROJECT_NUMBER        : GCPプロジェクト番号(数字、例 123456789012)
+#
+# 以下は .gitlab-ci.yml の variables: で固定。
+# 別の名前を使うなら job-level variables: を上書き or GitLab Variables に同名で追加:
+#   - WIF_POOL_ID               : Workload Identity Pool ID  (デフォ "gitlab-pool")
+#   - WIF_PROVIDER_ID           : OIDC Provider ID           (デフォ "gitlab")
+#   - WIF_SA_NAME               : impersonate する SA のローカル名 (デフォ "book-analytics-bot")
+#
+# トリガ:
+#   - Schedule (週次など) → CI_PIPELINE_SOURCE=schedule
+#   - Web 手動実行 (Pipelines → Run pipeline) → CI_PIPELINE_SOURCE=web
+# --------------------------------------------------------------------
+sync_bookmeter:
+  stage: sync
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "schedule"
+    - if: $CI_PIPELINE_SOURCE == "web"
+  variables:
+    WIF_POOL_ID: "gitlab-pool"
+    WIF_PROVIDER_ID: "gitlab"
+    WIF_SA_NAME: "book-analytics-bot"
+    WIF_AUDIENCE: "//iam.googleapis.com/projects/${GCP_PROJECT_NUMBER}/locations/global/workloadIdentityPools/${WIF_POOL_ID}/providers/${WIF_PROVIDER_ID}"
+    WIF_SERVICE_ACCOUNT: "${WIF_SA_NAME}@${GCP_PROJECT_ID}.iam.gserviceaccount.com"
+  id_tokens:
+    GCP_ID_TOKEN:
+      aud: "$WIF_AUDIENCE"
+  script:
+    - source .venv/bin/activate
+    - echo "$GCP_ID_TOKEN" > /tmp/oidc.jwt
+    - |
+      cat > /tmp/cred_config.json <<EOF
+      {
+        "type": "external_account",
+        "audience": "$WIF_AUDIENCE",
+        "subject_token_type": "urn:ietf:params:oauth:token-type:jwt",
+        "token_url": "https://sts.googleapis.com/v1/token",
+        "service_account_impersonation_url": "https://iamcredentials.googleapis.com/v1/projects/-/serviceAccounts/$WIF_SERVICE_ACCOUNT:generateAccessToken",
+        "credential_source": {
+          "file": "/tmp/oidc.jwt",
+          "format": {"type": "text"}
+        }
+      }
+      EOF
+    - book-analytics scrape --user-id "$BOOKMETER_USER_ID" --interval 1.0 --output /tmp/books.json
+    - book-analytics upload --spreadsheet "$SHEETS_SPREADSHEET_NAME" --credentials /tmp/cred_config.json --input /tmp/books.json
