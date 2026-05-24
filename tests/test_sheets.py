@@ -1,13 +1,21 @@
 """Google Sheets クライアントの純粋関数のテスト.
 
-`SheetsClient` 本体は実 gspread を必要とするためここではテスト対象外
-(integration test で扱う想定).
+`SheetsClient` の認証ロジックは外部接続を伴うため、認証方式の引数バリデーション
+(両方/未指定でエラー)のみテストする。
 """
 
 from datetime import date, datetime
 
+import pytest
+
 from book_analytics.models import Book
-from book_analytics.sheets import BOOK_COLUMNS, _book_to_row, _record_key, _to_cell
+from book_analytics.sheets import (
+    BOOK_COLUMNS,
+    SheetsClient,
+    _book_to_row,
+    _record_key,
+    _to_cell,
+)
 
 
 def test_BOOK_COLUMNSは13カラム() -> None:
@@ -74,3 +82,17 @@ def test_record_keyは3項目タプルを返す() -> None:
 def test_record_keyはfinish_dateが空の場合Noneを返す() -> None:
     record = {"title": "本A", "author": "著者X", "finish_date": ""}
     assert _record_key(record) == ("本A", "著者X", None)
+
+
+def test_SheetsClientは認証方式未指定でエラー() -> None:
+    with pytest.raises(ValueError, match="Either credentials_path or oauth_client_path"):
+        SheetsClient("test-spreadsheet")
+
+
+def test_SheetsClientは認証方式両方指定でエラー() -> None:
+    with pytest.raises(ValueError, match="Specify only one"):
+        SheetsClient(
+            "test-spreadsheet",
+            credentials_path="/dev/null/sa.json",
+            oauth_client_path="/dev/null/oauth.json",
+        )

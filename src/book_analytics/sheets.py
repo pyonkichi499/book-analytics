@@ -1,6 +1,10 @@
 """Google Sheets への読み書きクライアント.
 
-サービスアカウント認証で gspread 経由でアクセス.
+認証方式は2系統サポート(排他):
+- credentials_path: サービスアカウント鍵 JSON、または Workload Identity Federation の
+  external_account credential config JSON。`google.auth.load_credentials_from_file`
+  が内容(`type` フィールド)を見て自動判別。
+- oauth_client_path: OAuth ユーザー認証(ローカル個人利用向け、初回ブラウザ認証)
 """
 
 from __future__ import annotations
@@ -13,7 +17,7 @@ from pathlib import Path
 from typing import Any
 
 import gspread
-from google.oauth2.service_account import Credentials
+from google.auth import load_credentials_from_file
 
 from book_analytics.models import Book
 
@@ -21,8 +25,14 @@ logger = logging.getLogger(__name__)
 
 DEFAULT_SCOPES = [
     "https://www.googleapis.com/auth/spreadsheets",
-    "https://www.googleapis.com/auth/drive.file",
+    # drive (full) を使う理由:
+    # drive.file は「アプリが作成した or Picker UI で開いたファイル」だけ見える per-app scope。
+    # SA に共有しただけのファイルは検索に出ないため client.open(name) が SpreadsheetNotFound。
+    # 共有された Sheets を名前で開けるよう、Drive 全アクセスに広げる。
+    "https://www.googleapis.com/auth/drive",
 ]
+
+DEFAULT_OAUTH_TOKEN_PATH = Path("credentials/authorized_user.json")
 
 # docs/data_model.md の books カラム順序(Sheets 1行目のヘッダに対応)
 BOOK_COLUMNS: list[str] = [
@@ -43,19 +53,58 @@ BOOK_COLUMNS: list[str] = [
 
 
 class SheetsClient:
-    """Google Sheets の books シートへの読み書きクライアント."""
+    """Google Sheets の books シートへの読み書きクライアント.
+
+    `credentials_path`(SA鍵 or WIF cred config) か `oauth_client_path` の
+    どちらか1つを指定する。両方/両方未指定は ValueError。
+    """
 
     def __init__(
         self,
         spreadsheet_name: str,
-        credentials_path: str | Path,
+        *,
+        credentials_path: str | Path | None = None,
+        oauth_client_path: str | Path | None = None,
+        oauth_token_path: str | Path = DEFAULT_OAUTH_TOKEN_PATH,
         sheet_name: str = "books",
     ) -> None:
+        if not credentials_path and not oauth_client_path:
+            raise ValueError("Either credentials_path or oauth_client_path must be specified")
+        if credentials_path and oauth_client_path:
+            raise ValueError("Specify only one of credentials_path or oauth_client_path")
+
         self.spreadsheet_name = spreadsheet_name
         self.sheet_name = sheet_name
-        creds = Credentials.from_service_account_file(str(credentials_path), scopes=DEFAULT_SCOPES)
-        self._client = gspread.authorize(creds)
+        self._client = self._build_client(credentials_path, oauth_client_path, oauth_token_path)
         self._worksheet = self._client.open(spreadsheet_name).worksheet(sheet_name)
+
+    @staticmethod
+    def _build_client(
+        credentials_path: str | Path | None,
+        oauth_client_path: str | Path | None,
+        oauth_token_path: str | Path,
+    ) -> gspread.Client:
+        if credentials_path:
+            # SA鍵 JSON / WIF external_account JSON のどちらも load_credentials_from_file が
+            # `type` フィールドで自動判別する。プロジェクトIDは JSON 内に含まれるため
+            # CLI から明示指定する必要はない(SA 方式は project_id フィールド、
+            # WIF 方式は service_account_impersonation_url の SA email に含まれる)。
+            logger.info("Authenticating via credentials file: %s", credentials_path)
+            creds, _ = load_credentials_from_file(str(credentials_path), scopes=DEFAULT_SCOPES)
+            return gspread.authorize(creds)
+        assert oauth_client_path is not None  # for type checker
+        token_path = Path(oauth_token_path)
+        token_path.parent.mkdir(parents=True, exist_ok=True)
+        logger.info(
+            "Authenticating with OAuth client: %s (token cache: %s)",
+            oauth_client_path,
+            token_path,
+        )
+        return gspread.oauth(
+            credentials_filename=str(oauth_client_path),
+            authorized_user_filename=str(token_path),
+            scopes=DEFAULT_SCOPES,
+        )
 
     def list_books(self) -> list[dict[str, Any]]:
         """全レコードを dict のリストで取得."""

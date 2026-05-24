@@ -108,10 +108,15 @@ def scrape(user_id: str, interval: float, no_openbd: bool, output: Path) -> None
 )
 @click.option(
     "--credentials",
-    required=True,
     envvar="GOOGLE_APPLICATION_CREDENTIALS",
     type=click.Path(exists=True, path_type=Path),
-    help="サービスアカウントJSONパス",
+    help="SA鍵 or WIF external_account JSON パス(--oauth-client と排他)",
+)
+@click.option(
+    "--oauth-client",
+    envvar="OAUTH_CLIENT_SECRET",
+    type=click.Path(exists=True, path_type=Path),
+    help="OAuth クライアントJSONパス(--credentials と排他、初回はブラウザ認証)",
 )
 @click.option(
     "--input",
@@ -120,11 +125,27 @@ def scrape(user_id: str, interval: float, no_openbd: bool, output: Path) -> None
     type=click.Path(exists=True, path_type=Path),
     help="入力 JSON",
 )
-def upload(spreadsheet: str, credentials: Path, input_path: Path) -> None:
+def upload(
+    spreadsheet: str,
+    credentials: Path | None,
+    oauth_client: Path | None,
+    input_path: Path,
+) -> None:
     """JSON ファイルから Google Sheets に Book を追記."""
+    if not credentials and not oauth_client:
+        raise click.UsageError(
+            "Either --credentials (Service Account) or --oauth-client (OAuth) must be specified"
+        )
+    if credentials and oauth_client:
+        raise click.UsageError("Specify only one of --credentials or --oauth-client")
+
     raw = json.loads(input_path.read_text(encoding="utf-8"))
     books = [_dict_to_book(d) for d in raw]
-    client = SheetsClient(spreadsheet, credentials)
+    client = SheetsClient(
+        spreadsheet,
+        credentials_path=credentials,
+        oauth_client_path=oauth_client,
+    )
     added = client.append_books(books)
     click.echo(f"追加: {added} 件 (重複スキップ済)")
 
