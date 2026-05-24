@@ -2,15 +2,22 @@
 
 import json
 import logging
-from dataclasses import asdict
+from dataclasses import asdict, replace
 from datetime import date, datetime
 from pathlib import Path
 from typing import Any
 
 import click
 
+from book_analytics.bibliographic import fetch_bibliographic
 from book_analytics.models import Book
-from book_analytics.scraper import BookmeterScraper, ScraperConfig
+from book_analytics.scraper import (
+    BookmeterClient,
+    ScraperConfig,
+    attach_review_content,
+    parse_read_book,
+    parse_review,
+)
 from book_analytics.sheets import SheetsClient
 
 
@@ -29,31 +36,75 @@ def cli(verbose: bool) -> None:
 
 @cli.command()
 @click.option(
-    "--user-id", required=True, envvar="BOOKMETER_USER_ID", help="bookmeter.com のユーザーID"
+    "--user-id",
+    required=True,
+    envvar="BOOKMETER_USER_ID",
+    help="bookmeter.com のユーザーID",
 )
-@click.option("--interval", default=1.5, type=float, show_default=True, help="ページ間の待機秒数")
+@click.option(
+    "--interval",
+    default=1.0,
+    type=float,
+    show_default=True,
+    help="API リクエスト間隔(秒)",
+)
+@click.option(
+    "--no-openbd",
+    is_flag=True,
+    help="OpenBD による書誌補完をスキップ",
+)
 @click.option(
     "--output",
     type=click.Path(path_type=Path),
     default=Path("books.json"),
     show_default=True,
-    help="出力JSONパス",
+    help="出力 JSON パス",
 )
-def scrape(user_id: str, interval: float, output: Path) -> None:
-    """読書メーターから読了本リストをスクレイピングして JSON に保存."""
+def scrape(user_id: str, interval: float, no_openbd: bool, output: Path) -> None:
+    """読書メーター JSON API + OpenBD から読書記録を取得して JSON 保存."""
     config = ScraperConfig(user_id=user_id, request_interval_sec=interval)
-    scraper = BookmeterScraper(config)
-    books: list[Book] = list(scraper.fetch_read_books())
+    client = BookmeterClient(config)
+
+    # 1. books/read.json → 全冊リスト
+    books_with_id: list[tuple[Book, int | None]] = []
+    for resource in client.fetch_read_books():
+        book = parse_read_book(resource)
+        book_id = (resource.get("book") or {}).get("id")
+        books_with_id.append((book, int(book_id) if isinstance(book_id, int) else None))
+    click.echo(f"books/read.json: {len(books_with_id)} 冊取得")
+
+    # 2. reviews.json → 感想本文 (book_id → content)
+    reviews: dict[int, str] = {}
+    for resource in client.fetch_reviews():
+        book_id, content = parse_review(resource)
+        if book_id is not None and content:
+            reviews[book_id] = content
+    click.echo(f"reviews.json: {len(reviews)} 感想取得")
+
+    # 3. 感想マージ
+    merged = [attach_review_content(b, bid, reviews) for b, bid in books_with_id]
+
+    # 4. OpenBD 補完(ISBN-13 のみ対象)
+    if not no_openbd:
+        isbns = [b.isbn for b in merged if b.isbn and len(b.isbn) == 13]
+        biblio = fetch_bibliographic(isbns)
+        click.echo(f"OpenBD: {len(biblio)} 件補完")
+        merged = [_enrich_with_openbd(b, biblio) for b in merged]
+
+    # 5. JSON 出力
     output.write_text(
-        json.dumps([_book_to_dict(b) for b in books], ensure_ascii=False, indent=2),
+        json.dumps([_book_to_dict(b) for b in merged], ensure_ascii=False, indent=2),
         encoding="utf-8",
     )
-    click.echo(f"取得 {len(books)} 件を {output} に保存しました")
+    click.echo(f"取得 {len(merged)} 件を {output} に保存しました")
 
 
 @cli.command()
 @click.option(
-    "--spreadsheet", required=True, envvar="SHEETS_SPREADSHEET_NAME", help="スプレッドシート名"
+    "--spreadsheet",
+    required=True,
+    envvar="SHEETS_SPREADSHEET_NAME",
+    help="スプレッドシート名",
 )
 @click.option(
     "--credentials",
@@ -78,6 +129,18 @@ def upload(spreadsheet: str, credentials: Path, input_path: Path) -> None:
     click.echo(f"追加: {added} 件 (重複スキップ済)")
 
 
+def _enrich_with_openbd(book: Book, biblio: dict[str, dict[str, Any]]) -> Book:
+    """OpenBD 結果で publisher / published_year を補完(既存値があれば優先)."""
+    if not book.isbn or book.isbn not in biblio:
+        return book
+    info = biblio[book.isbn]
+    return replace(
+        book,
+        publisher=book.publisher or info.get("publisher"),
+        published_year=book.published_year or info.get("published_year"),
+    )
+
+
 def _book_to_dict(book: Book) -> dict[str, Any]:
     d = asdict(book)
     for k, v in list(d.items()):
@@ -90,9 +153,10 @@ def _book_to_dict(book: Book) -> dict[str, Any]:
 
 def _dict_to_book(d: dict[str, Any]) -> Book:
     payload = dict(d)
-    for date_field in ("start_date", "finish_date", "purchased_date"):
-        raw = payload.get(date_field)
-        payload[date_field] = date.fromisoformat(raw) if raw else None
+    if payload.get("finish_date"):
+        payload["finish_date"] = date.fromisoformat(payload["finish_date"])
+    else:
+        payload["finish_date"] = None
     for dt_field in ("created_at", "updated_at"):
         raw = payload.get(dt_field)
         payload[dt_field] = datetime.fromisoformat(raw) if raw else datetime.now()

@@ -1,0 +1,37 @@
+{
+  "metadata": {
+    "sort": "read_at",
+    "order": "desc",
+    "offset": 0,
+    "limit": 10,
+    "count": 1
+  },
+  "resources": [
+    {
+      "id": 200001,
+      "path": "/reviews/200001",
+      "deletable": false,
+      "content_tag": "読ませる力はかなり感じた",
+      "content": "読ませる力はかなり感じた\n読みやすいし、先が気になるから半日くらいで読んじゃった",
+      "created_at": "2026/05/18",
+      "highlight": false,
+      "newly": false,
+      "contents": {
+        "image_url": null,
+        "book": {
+          "id": 20248400,
+          "path": "/books/20248400",
+          "title": "君のクイズ",
+          "page": 192,
+          "author": {"name": "小川 哲"}
+        }
+      },
+      "user": {
+        "id": 1383338,
+        "path": "/users/1383338",
+        "name": "テストユーザー"
+      },
+      "nice": {"count": 23, "marked": false}
+    }
+  ]
+}

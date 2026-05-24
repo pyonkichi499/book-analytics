@@ -1,0 +1,73 @@
+{
+  "metadata": {
+    "sort": "read_at",
+    "order": "desc",
+    "offset": 0,
+    "limit": 20,
+    "count": 2
+  },
+  "resources": [
+    {
+      "path": "/read_books/100001",
+      "id": 100001,
+      "priority": null,
+      "created_at": "2026/05/18",
+      "page": 192,
+      "author_name": "小川 哲",
+      "bookcase_names": [],
+      "book": {
+        "id": 20248400,
+        "path": "/books/20248400",
+        "amazon_urls": {
+          "outline": "https://www.amazon.co.jp/exec/obidos/ASIN/product-description/4022518375/ref=nosim?#productDescription",
+          "registration": "https://www.amazon.co.jp/dp/4022518375",
+          "wish_book": "https://www.amazon.co.jp/dp/4022518375"
+        },
+        "title": "君のクイズ",
+        "image_url": "https://m.media-amazon.com/images/I/51cm40ESF6L._SL500_.jpg",
+        "registration_count": 19558,
+        "page": 192,
+        "original": false,
+        "is_advertisable": true,
+        "author": {
+          "name": "小川 哲",
+          "path": "/search?author=%E5%B0%8F%E5%B7%9D+%E5%93%B2"
+        }
+      },
+      "user": {
+        "id": 1383338,
+        "path": "/users/1383338",
+        "name": "テストユーザー"
+      },
+      "contents": {}
+    },
+    {
+      "path": "/read_books/100002",
+      "id": 100002,
+      "priority": null,
+      "created_at": "2026/04/27",
+      "page": 320,
+      "author_name": "ジェイムズ・ラヴグローヴ",
+      "bookcase_names": [],
+      "book": {
+        "id": 23095467,
+        "path": "/books/23095467",
+        "amazon_urls": {
+          "registration": "https://www.amazon.co.jp/dp/4150214563"
+        },
+        "title": "シャーロック・ホームズとハイゲイトの恐怖 上",
+        "image_url": "",
+        "registration_count": 50,
+        "page": 320,
+        "original": false,
+        "is_advertisable": true,
+        "author": {
+          "name": "ジェイムズ・ラヴグローヴ",
+          "path": "/search"
+        }
+      },
+      "user": {"id": 1383338, "path": "/users/1383338", "name": "テストユーザー"},
+      "contents": {}
+    }
+  ]
+}
