@@ -52,6 +52,23 @@ BOOK_COLUMNS: list[str] = [
     "updated_at",
 ]
 
+# 日本語ヘッダ(手動テンプレ) → BOOK_COLUMNS 英語名。英語ヘッダはそのまま通す。
+SHEET_HEADER_ALIASES: dict[str, str] = {
+    "ID": "id",
+    "書名": "title",
+    "著者": "author",
+    "ページ数": "pages",
+    "ISBN": "isbn",
+    "出版社": "publisher",
+    "出版年": "published_year",
+    "読了日": "finish_date",
+    "感想": "content",
+    "読書メーターURL": "bookmeter_url",
+    "取得元": "source",
+    "作成日時": "created_at",
+    "更新日時": "updated_at",
+}
+
 
 class SheetsClient:
     """Google Sheets の books シートへの読み書きクライアント.
@@ -108,8 +125,9 @@ class SheetsClient:
         )
 
     def list_books(self) -> list[dict[str, Any]]:
-        """全レコードを dict のリストで取得."""
-        return self._worksheet.get_all_records()
+        """全レコードを dict のリストで取得(ヘッダは BOOK_COLUMNS 名に正規化)."""
+        raw = self._worksheet.get_all_records()
+        return [_normalize_record(rec) for rec in raw]
 
     def sync_books(self, books: Iterable[Book]) -> tuple[int, int]:
         """重複検知 + 更新検知付きで Sheets を同期。
@@ -164,6 +182,17 @@ class SheetsClient:
         return max(int(r.get("id", 0) or 0) for r in records) + 1
 
 
+def _normalize_record(record: dict[str, Any]) -> dict[str, Any]:
+    """get_all_records() のキーを BOOK_COLUMNS 英語名に統一."""
+    normalized: dict[str, Any] = {}
+    for key, value in record.items():
+        canonical = SHEET_HEADER_ALIASES.get(key, key)
+        normalized[canonical] = value
+    if "isbn" in normalized and normalized["isbn"] not in (None, ""):
+        normalized["isbn"] = str(normalized["isbn"])
+    return normalized
+
+
 def _record_key(record: dict[str, Any]) -> tuple[str, str, str | None]:
     """既存レコードから (title, author, finish_date_iso) キーを抽出."""
     return dedup_key(
@@ -171,8 +200,6 @@ def _record_key(record: dict[str, Any]) -> tuple[str, str, str | None]:
         str(record.get("author", "")),
         record.get("finish_date"),
     )
-
-
 
 
 def _book_to_row(book: Book, book_id: int) -> list[Any]:

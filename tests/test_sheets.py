@@ -17,6 +17,7 @@ from book_analytics.sheets import (
     _build_update_row,
     _col_letter,
     _needs_update,
+    _normalize_record,
     _record_key,
     _to_cell,
 )
@@ -96,6 +97,29 @@ def test_record_keyはSheets日付スラッシュ形式をISO正規化する() -
 def test_record_keyはタイトルと著者の前後空白を除去する() -> None:
     record = {"title": "  本A  ", "author": " 著者X ", "finish_date": "2026-05-18"}
     assert _record_key(record) == ("本A", "著者X", "2026-05-18")
+
+
+def test_normalize_recordは日本語ヘッダを英語カラム名に変換する() -> None:
+    raw = {
+        "ID": 1,
+        "書名": "本A",
+        "著者": "著者X",
+        "ページ数": 192,
+        "ISBN": 9784022518378,
+        "出版社": "出版社A",
+        "出版年": 2022,
+        "読了日": "2026/05/18",
+        "感想": "感想A",
+        "読書メーターURL": "https://bookmeter.com/books/1",
+        "取得元": "bookmeter",
+        "作成日時": "2026-05-20T10:00:00",
+        "更新日時": "2026-05-20T10:00:00",
+    }
+    rec = _normalize_record(raw)
+    assert rec["title"] == "本A"
+    assert rec["finish_date"] == "2026/05/18"
+    assert rec["isbn"] == "9784022518378"
+    assert _record_key(rec) == ("本A", "著者X", "2026-05-18")
 
 
 def test_SheetsClientは認証方式未指定でエラー() -> None:
