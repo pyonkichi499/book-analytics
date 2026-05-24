@@ -10,6 +10,10 @@ from book_analytics.models import Book
 from book_analytics.sheets import BOOK_COLUMNS, _book_to_row, _record_key, _to_cell
 
 
+def test_BOOK_COLUMNSは13カラム() -> None:
+    assert len(BOOK_COLUMNS) == 13
+
+
 def test_to_cellは日付をISO8601文字列に変換する() -> None:
     assert _to_cell(date(2026, 5, 24)) == "2026-05-24"
 
@@ -33,21 +37,32 @@ def test_to_cellは他の型をそのまま返す() -> None:
     assert _to_cell("hello") == "hello"
 
 
-def test_book_to_rowは20カラム順序で値を返す() -> None:
+def test_book_to_rowは13カラム順序で値を返す() -> None:
     book = Book(
-        title="テスト",
-        author="著者A",
-        finish_date=date(2026, 5, 24),
+        title="君のクイズ",
+        author="小川 哲",
+        pages=192,
+        isbn="9784022518378",
+        publisher="朝日新聞出版",
+        published_year=2022,
+        finish_date=date(2026, 5, 18),
+        content="読ませる力はかなり感じた",
+        bookmeter_url="https://bookmeter.com/books/20248400",
         source="bookmeter",
         created_at=datetime(2026, 5, 24, 14, 30),
         updated_at=datetime(2026, 5, 24, 14, 30),
     )
     row = _book_to_row(book, 1)
-    assert len(row) == len(BOOK_COLUMNS) == 20
+    assert len(row) == 13
     assert row[BOOK_COLUMNS.index("id")] == 1
-    assert row[BOOK_COLUMNS.index("title")] == "テスト"
-    assert row[BOOK_COLUMNS.index("author")] == "著者A"
-    assert row[BOOK_COLUMNS.index("finish_date")] == "2026-05-24"
+    assert row[BOOK_COLUMNS.index("title")] == "君のクイズ"
+    assert row[BOOK_COLUMNS.index("author")] == "小川 哲"
+    assert row[BOOK_COLUMNS.index("pages")] == 192
+    assert row[BOOK_COLUMNS.index("isbn")] == "9784022518378"
+    assert row[BOOK_COLUMNS.index("publisher")] == "朝日新聞出版"
+    assert row[BOOK_COLUMNS.index("published_year")] == 2022
+    assert row[BOOK_COLUMNS.index("finish_date")] == "2026-05-18"
+    assert row[BOOK_COLUMNS.index("content")] == "読ませる力はかなり感じた"
     assert row[BOOK_COLUMNS.index("source")] == "bookmeter"
 
 

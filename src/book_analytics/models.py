@@ -6,23 +6,16 @@ from datetime import date, datetime
 
 @dataclass
 class Book:
-    """読書記録1冊分."""
+    """読書記録1冊分(リーン13カラム構成)."""
 
     title: str
-    author: str  # 複数著者は ";" 区切り
-    finish_date: date | None = None
+    author: str
     pages: int | None = None
-    isbn: str | None = None
+    isbn: str | None = None  # ISBN-13 (OpenBD 補完後)
     publisher: str | None = None
     published_year: int | None = None
-    genre: str | None = None
-    start_date: date | None = None
-    rating: int | None = None
-    format: str | None = None
-    purchased_date: date | None = None
-    purchased_price: int | None = None
-    is_reread: bool = False
-    memo: str | None = None
+    finish_date: date | None = None
+    content: str | None = None  # 感想本文(読書メーターレビューの content)
     bookmeter_url: str | None = None
     source: str = "bookmeter"
     created_at: datetime = field(default_factory=datetime.now)
