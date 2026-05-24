@@ -146,8 +146,8 @@ def upload(
         credentials_path=credentials,
         oauth_client_path=oauth_client,
     )
-    added = client.append_books(books)
-    click.echo(f"追加: {added} 件 (重複スキップ済)")
+    added, updated = client.sync_books(books)
+    click.echo(f"追加: {added} 件 / 更新: {updated} 件")
 
 
 def _enrich_with_openbd(book: Book, biblio: dict[str, dict[str, Any]]) -> Book:

@@ -110,23 +110,51 @@ class SheetsClient:
         """全レコードを dict のリストで取得."""
         return self._worksheet.get_all_records()
 
-    def append_books(self, books: Iterable[Book]) -> int:
-        """新規 Book を末尾に追記。重複は title+author+finish_date でスキップ.
+    def sync_books(self, books: Iterable[Book]) -> tuple[int, int]:
+        """重複検知 + 更新検知付きで Sheets を同期。
 
-        Returns: 追加した件数.
+        - 新規 (title+author+finish_date が一致する既存行なし): 末尾に追記
+        - 更新 (キー一致 & 他フィールド差分): 該当行を上書き
+          - id / created_at は既存値を保持
+          - updated_at は now() に書き換え
+        - 変化なし: 何もしない
+
+        Returns: (追加件数, 更新件数)
         """
-        existing_keys = {_record_key(rec) for rec in self.list_books()}
+        existing_records = self.list_books()
+        existing_by_key: dict[tuple[str, str, str | None], tuple[int, dict[str, Any]]] = {}
+        for i, rec in enumerate(existing_records):
+            sheet_row = i + 2  # 1行目はヘッダなので +2
+            existing_by_key[_record_key(rec)] = (sheet_row, rec)
+
         new_rows: list[list[Any]] = []
+        update_requests: list[dict[str, Any]] = []
         next_id = self._next_id()
+
         for book in books:
-            if book.unique_key in existing_keys:
-                continue
-            row = _book_to_row(book, next_id)
-            new_rows.append(row)
-            next_id += 1
+            key = book.unique_key
+            if key in existing_by_key:
+                sheet_row, existing = existing_by_key[key]
+                if _needs_update(existing, book):
+                    cells = _build_update_row(existing, book)
+                    range_name = f"A{sheet_row}:{_LAST_COL}{sheet_row}"
+                    update_requests.append({"range": range_name, "values": [cells]})
+            else:
+                row = _book_to_row(book, next_id)
+                new_rows.append(row)
+                next_id += 1
+
+        if update_requests:
+            self._worksheet.batch_update(update_requests, value_input_option="USER_ENTERED")
         if new_rows:
             self._worksheet.append_rows(new_rows, value_input_option="USER_ENTERED")
-        return len(new_rows)
+
+        return (len(new_rows), len(update_requests))
+
+    def append_books(self, books: Iterable[Book]) -> int:
+        """[deprecated] 互換用エイリアス。新規追加件数のみ返す。"""
+        added, _ = self.sync_books(books)
+        return added
 
     def _next_id(self) -> int:
         records = self.list_books()
@@ -136,10 +164,35 @@ class SheetsClient:
 
 
 def _record_key(record: dict[str, Any]) -> tuple[str, str, str | None]:
-    """既存レコードから (title, author, finish_date_iso) キーを抽出."""
-    finish_raw = record.get("finish_date")
-    finish_str = str(finish_raw) if finish_raw else None
-    return (str(record.get("title", "")), str(record.get("author", "")), finish_str)
+    """既存レコードから (title, author, finish_date_iso) キーを抽出.
+
+    Sheets 側は日付セル自動整形で "2026/05/18" 等の形式で返ることがあるので、
+    ISO8601 "YYYY-MM-DD" に正規化してから比較。
+    """
+    return (
+        str(record.get("title", "")).strip(),
+        str(record.get("author", "")).strip(),
+        _normalize_date_iso(record.get("finish_date")),
+    )
+
+
+def _normalize_date_iso(value: Any) -> str | None:
+    """色んな日付表現を ISO8601 (YYYY-MM-DD) に正規化."""
+    if value is None or value == "":
+        return None
+    if isinstance(value, date) and not isinstance(value, datetime):
+        return value.isoformat()
+    if isinstance(value, datetime):
+        return value.date().isoformat()
+    s = str(value).strip()
+    if not s:
+        return None
+    for fmt in ("%Y-%m-%d", "%Y/%m/%d", "%Y/%-m/%-d", "%m/%d/%Y", "%Y-%m-%dT%H:%M:%S"):
+        try:
+            return datetime.strptime(s, fmt).date().isoformat()
+        except ValueError:
+            continue
+    return s  # フォールバック: そのまま返す(マッチしないので「差分あり」扱いになる)
 
 
 def _book_to_row(book: Book, book_id: int) -> list[Any]:
@@ -160,3 +213,56 @@ def _to_cell(value: Any) -> Any:
     if isinstance(value, date):
         return value.isoformat()
     return value
+
+
+# 更新検知から除外するメタ列(これらが違うだけでは update しない)
+_META_COLUMNS = {"id", "created_at", "updated_at"}
+
+
+def _needs_update(existing: dict[str, Any], new_book: Book) -> bool:
+    """既存 Sheets レコードと scrape した Book で、メタ以外のフィールドに差分があるか."""
+    new_d = asdict(new_book)
+    for col in BOOK_COLUMNS:
+        if col in _META_COLUMNS:
+            continue
+        if col == "finish_date":
+            existing_cell = _normalize_date_iso(existing.get(col))
+            new_cell = _normalize_date_iso(new_d.get(col))
+        else:
+            existing_cell = str(existing.get(col, "")).strip()
+            new_cell = str(_to_cell(new_d.get(col))).strip()
+        if existing_cell != new_cell:
+            return True
+    return False
+
+
+def _build_update_row(existing: dict[str, Any], new_book: Book) -> list[Any]:
+    """既存 id / created_at を保持しつつ、他フィールドを new_book で上書きした行を返す."""
+    preserved_id = int(existing.get("id", 0) or 0)
+    preserved_created_at = str(existing.get("created_at", "") or _to_cell(datetime.now()))
+    now_iso = _to_cell(datetime.now())
+
+    new_d = asdict(new_book)
+    cells: list[Any] = []
+    for col in BOOK_COLUMNS:
+        if col == "id":
+            cells.append(preserved_id)
+        elif col == "created_at":
+            cells.append(preserved_created_at)
+        elif col == "updated_at":
+            cells.append(now_iso)
+        else:
+            cells.append(_to_cell(new_d.get(col)))
+    return cells
+
+
+def _col_letter(n: int) -> str:
+    """1-indexed 列番号 → Sheets 列レター(1→A, 13→M, 27→AA)."""
+    s = ""
+    while n > 0:
+        n, r = divmod(n - 1, 26)
+        s = chr(ord("A") + r) + s
+    return s
+
+
+_LAST_COL = _col_letter(len(BOOK_COLUMNS))  # "M" for 13 columns
