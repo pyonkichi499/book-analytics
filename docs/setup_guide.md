@@ -160,7 +160,7 @@ export GITLAB_PROJECT_ID="12345678"         # GitLab Project の Settings → Ge
 export GCP_PROJECT_NUMBER=$(gcloud projects describe "$GCP_PROJECT_ID" --format='value(projectNumber)')
 export WIF_POOL_ID="gitlab-pool"
 export WIF_PROVIDER_ID="gitlab"
-export WIF_SA_NAME="book-analytics-bot"
+export WIF_SA_NAME="book-analytics-to-sheets"
 export SA_EMAIL="${WIF_SA_NAME}@${GCP_PROJECT_ID}.iam.gserviceaccount.com"
 
 # === 確認(値が全部埋まっていればOK)===
@@ -177,14 +177,25 @@ EOF
 
 `gcloud config set project "$GCP_PROJECT_ID"` を最初に1回流しておくと以後 `--project` 省略可。
 
-#### 8.1.1 Sheets API / Drive API の有効化(GUI 代替)
+#### 8.1.1 必要な API の有効化
 
-§3.2 の GUI 操作と同等:
+データ書込用 2つ(§3.2 の GUI 操作と同等)+ WIF 関連 2つ:
 
 ```bash
-gcloud services enable sheets.googleapis.com drive.googleapis.com \
+gcloud services enable \
+    sheets.googleapis.com \
+    drive.googleapis.com \
+    iamcredentials.googleapis.com \
+    sts.googleapis.com \
     --project="$GCP_PROJECT_ID"
 ```
+
+| API | 用途 |
+|---|---|
+| `sheets.googleapis.com` | Sheets 読み書き |
+| `drive.googleapis.com` | ファイル検索(`client.open(name)` 用) |
+| `iamcredentials.googleapis.com` | SA impersonation(WIF の `:generateAccessToken`) |
+| `sts.googleapis.com` | WIF の OIDC JWT → GCP token 交換 |
 
 #### 8.1.2 Service Account 作成
 
@@ -259,9 +270,9 @@ EOF
 
 #### 8.2.2 Project Variables 登録
 
-1. GitLab で対象プロジェクトを開く
-2. 左サイドバー: **Settings → CI/CD**
-3. **Variables** セクションを展開 → **Add variable** を 4回繰り返す
+以下4つを登録する。**A. GUI** または **B. glab CLI** のどちらか。
+
+##### 登録する値
 
 | Key | Value 例 | Type | Protected | Masked | Expanded |
 |---|---|---|---|---|---|
@@ -274,6 +285,38 @@ EOF
 - **Protected** を On にすると Protected branch(main など)のジョブからしか参照できなくなる。安全側に倒したいなら On
 - **Masked** はログ伏字化だが、値の形式制約(改行/空白不可、最低 8 文字、Base64 文字)に引っかかる場合 Off で OK。これらは秘密ではない識別子なので Masked 必須ではない
 - **Expanded** は `$VAR` 展開を許可する設定、デフォ On で OK
+
+##### A. GitLab GUI で登録
+
+1. GitLab で対象プロジェクトを開く
+2. 左サイドバー: **Settings → CI/CD**
+3. **Variables** セクションを展開 → **Add variable** を 4回繰り返し、上表通り入力
+
+##### B. glab CLI で登録(推奨、コピペで一発)
+
+前提: `glab auth login` 済み、プロジェクトのワーキングディレクトリで実行。
+
+```bash
+# §8.1.0 の env vars に加えて、これら2つも export
+export BOOKMETER_USER_ID="1383338"
+export SHEETS_SPREADSHEET_NAME="book-analytics-records"
+
+# upsert ヘルパ(set は既存だとエラーなので delete してから set)
+upsert() {
+  glab variable delete "$1" 2>/dev/null || true
+  glab variable set "$1" "$2"
+}
+
+upsert BOOKMETER_USER_ID       "$BOOKMETER_USER_ID"
+upsert SHEETS_SPREADSHEET_NAME "$SHEETS_SPREADSHEET_NAME"
+upsert GCP_PROJECT_ID          "$GCP_PROJECT_ID"
+upsert GCP_PROJECT_NUMBER      "$GCP_PROJECT_NUMBER"
+
+# 確認
+glab variable list
+```
+
+Protected branch (main 限定) で動かしたい場合は `glab variable set --protect` を使う。
 
 ##### 既定とは別の WIF 名を使う場合(任意)
 

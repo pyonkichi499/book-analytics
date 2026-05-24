@@ -81,6 +81,24 @@ sync_bookmeter:
       aud: "$WIF_AUDIENCE"
   script:
     - source .venv/bin/activate
+    # --- Project Variables 必須チェック(空展開によるサイレント失敗を防ぐ)---
+    - |
+      missing=0
+      for v in BOOKMETER_USER_ID SHEETS_SPREADSHEET_NAME GCP_PROJECT_ID GCP_PROJECT_NUMBER; do
+        if [ -z "${!v:-}" ]; then
+          echo "❌ Variable '$v' is empty or unset. Check Project → Settings → CI/CD → Variables."
+          missing=$((missing + 1))
+        fi
+      done
+      [ "$missing" -eq 0 ] || exit 1
+      echo "✅ All required Variables present."
+      echo "   BOOKMETER_USER_ID length: ${#BOOKMETER_USER_ID}"
+      echo "   SHEETS_SPREADSHEET_NAME : $SHEETS_SPREADSHEET_NAME"
+      echo "   GCP_PROJECT_ID          : $GCP_PROJECT_ID"
+      echo "   GCP_PROJECT_NUMBER      : $GCP_PROJECT_NUMBER"
+      echo "   WIF_AUDIENCE            : $WIF_AUDIENCE"
+      echo "   WIF_SERVICE_ACCOUNT     : $WIF_SERVICE_ACCOUNT"
+    # --- ここから本処理 ---
     - echo "$GCP_ID_TOKEN" > /tmp/oidc.jwt
     - |
       cat > /tmp/cred_config.json <<EOF
