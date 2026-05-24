@@ -1,0 +1,45 @@
+# GitLab CI: book-analytics
+# https://docs.gitlab.com/ci/
+# uv で依存解決し、ruff + pytest を走らせる。
+
+image: ghcr.io/astral-sh/uv:python3.13-bookworm-slim
+
+stages:
+  - lint
+  - test
+
+variables:
+  PIP_DISABLE_PIP_VERSION_CHECK: "1"
+  UV_LINK_MODE: "copy"
+
+cache:
+  key:
+    files:
+      - requirements-dev.lock
+  paths:
+    - .venv/
+
+before_script:
+  - uv venv .venv
+  - source .venv/bin/activate
+  - uv pip install -r requirements-dev.lock
+  - uv pip install -e .
+
+ruff_check:
+  stage: lint
+  script:
+    - source .venv/bin/activate
+    - ruff check src/ tests/
+    - ruff format --check src/ tests/
+
+pytest:
+  stage: test
+  script:
+    - source .venv/bin/activate
+    - pytest tests/ -v --cov=src/book_analytics --cov-report=term --cov-report=xml
+  artifacts:
+    reports:
+      coverage_report:
+        coverage_format: cobertura
+        path: coverage.xml
+    when: always
