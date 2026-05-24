@@ -3,6 +3,8 @@
 from dataclasses import dataclass, field
 from datetime import date, datetime
 
+from book_analytics.dedup import dedup_key
+
 
 @dataclass
 class Book:
@@ -24,5 +26,4 @@ class Book:
     @property
     def unique_key(self) -> tuple[str, str, str | None]:
         """重複検知用キー: (title, author, finish_date_iso)."""
-        finish_str = self.finish_date.isoformat() if self.finish_date else None
-        return (self.title, self.author, finish_str)
+        return dedup_key(self.title, self.author, self.finish_date)

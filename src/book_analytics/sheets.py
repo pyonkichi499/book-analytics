@@ -19,6 +19,7 @@ from typing import Any
 import gspread
 from google.auth import load_credentials_from_file
 
+from book_analytics.dedup import dedup_key, normalize_date_iso
 from book_analytics.models import Book
 
 logger = logging.getLogger(__name__)
@@ -164,35 +165,14 @@ class SheetsClient:
 
 
 def _record_key(record: dict[str, Any]) -> tuple[str, str, str | None]:
-    """既存レコードから (title, author, finish_date_iso) キーを抽出.
-
-    Sheets 側は日付セル自動整形で "2026/05/18" 等の形式で返ることがあるので、
-    ISO8601 "YYYY-MM-DD" に正規化してから比較。
-    """
-    return (
-        str(record.get("title", "")).strip(),
-        str(record.get("author", "")).strip(),
-        _normalize_date_iso(record.get("finish_date")),
+    """既存レコードから (title, author, finish_date_iso) キーを抽出."""
+    return dedup_key(
+        str(record.get("title", "")),
+        str(record.get("author", "")),
+        record.get("finish_date"),
     )
 
 
-def _normalize_date_iso(value: Any) -> str | None:
-    """色んな日付表現を ISO8601 (YYYY-MM-DD) に正規化."""
-    if value is None or value == "":
-        return None
-    if isinstance(value, date) and not isinstance(value, datetime):
-        return value.isoformat()
-    if isinstance(value, datetime):
-        return value.date().isoformat()
-    s = str(value).strip()
-    if not s:
-        return None
-    for fmt in ("%Y-%m-%d", "%Y/%m/%d", "%Y/%-m/%-d", "%m/%d/%Y", "%Y-%m-%dT%H:%M:%S"):
-        try:
-            return datetime.strptime(s, fmt).date().isoformat()
-        except ValueError:
-            continue
-    return s  # フォールバック: そのまま返す(マッチしないので「差分あり」扱いになる)
 
 
 def _book_to_row(book: Book, book_id: int) -> list[Any]:
@@ -226,8 +206,8 @@ def _needs_update(existing: dict[str, Any], new_book: Book) -> bool:
         if col in _META_COLUMNS:
             continue
         if col == "finish_date":
-            existing_cell = _normalize_date_iso(existing.get(col))
-            new_cell = _normalize_date_iso(new_d.get(col))
+            existing_cell = normalize_date_iso(existing.get(col))
+            new_cell = normalize_date_iso(new_d.get(col))
         else:
             existing_cell = str(existing.get(col, "")).strip()
             new_cell = str(_to_cell(new_d.get(col))).strip()
