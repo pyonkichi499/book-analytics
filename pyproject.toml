@@ -1,0 +1,60 @@
+[project]
+name = "book-analytics"
+version = "0.1.0"
+description = "読書メーターの読書記録を集約・分析するパーソナル読書分析ツール"
+authors = [
+    { name = "pyonkichi499", email = "hrs499944@gmail.com" }
+]
+dependencies = [
+    "click>=8.1",
+    "gspread>=6.0",
+    "google-auth>=2.0",
+    "requests>=2.31",
+    "beautifulsoup4>=4.12",
+    "lxml>=5.0",
+]
+readme = "README.md"
+requires-python = ">= 3.12"
+license = { text = "MIT" }
+
+[project.scripts]
+book-analytics = "book_analytics.cli:cli"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.rye]
+managed = true
+dev-dependencies = [
+    "pytest>=8.0",
+    "pytest-cov>=4.1",
+    "ruff>=0.4",
+]
+
+[tool.hatch.metadata]
+allow-direct-references = true
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/book_analytics"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+python_files = ["test_*.py"]
+python_classes = ["Test*"]
+python_functions = ["test_*"]
+addopts = "-v --strict-markers"
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "N", "C90"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["N802"]  # 日本語テストメソッド名を許可(test_{シナリオ名}_)
+
+[tool.ruff.format]
+quote-style = "double"
+indent-style = "space"

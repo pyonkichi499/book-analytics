@@ -1,0 +1,50 @@
+# Python
+__pycache__/
+*.py[oc]
+build/
+dist/
+wheels/
+*.egg-info/
+
+# venv
+.venv/
+venv/
+
+# Test/Lint caches
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+coverage.xml
+htmlcov/
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Secrets / credentials
+.env
+.env.local
+credentials/
+service_account*.json
+*.credentials.json
+secrets/
+
+# Local data dumps (large CSVs, scraped HTML, etc.)
+data/raw/
+data/cache/
+*.sqlite
+*.db
+
+# Claude Code local settings (team-shared settings.json would be committed; local override is not)
+.claude/settings.local.json
+
+# Commit plan & script (transient working docs, delete after use)
+COMMIT_PLAN.md
+commit_plan.sh
